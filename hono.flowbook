@@ -131,21 +131,6 @@ flows:
       file-path: ${FlowbookDir}/package.json
       path: version
       output-variable: PackageVersion
-  - id: spacer-before-clean-shunter
-    type: comment
-    properties:
-      comment: ''
-  - id: label-clean-shunter
-    type: comment
-    name: Remove stale Shunter reports before repo-wide lint checks
-    properties:
-      comment: Remove stale Shunter reports before repo-wide lint checks
-      description: Prevents previous local runs' .shunter/report.* or smoke-server.mjs files from being scanned by vp check and editorconfig-checker.
-  - id: clean-shunter-files
-    type: delete-files
-    properties:
-      pattern: ${FlowbookDir}/.shunter/*
-      fail-if-no-match: false
   - id: spacer-before-junit-dir
     type: comment
     properties:

@@ -122,7 +122,15 @@ export default defineConfig({
       newlinesBetween: false,
     },
     sortPackageJson: false,
-    ignorePatterns: ['dist/', 'coverage/', '.wrangler/', 'pnpm-lock.yaml', '**/*.json', '**/*.mts'],
+    ignorePatterns: [
+      'dist/',
+      'coverage/',
+      '.wrangler/',
+      '.shunter/',
+      'pnpm-lock.yaml',
+      '**/*.json',
+      '**/*.mts',
+    ],
   },
   lint: {
     plugins: ['node', 'typescript', 'import', 'unicorn'],
@@ -210,7 +218,7 @@ export default defineConfig({
       WritableStreamDefaultWriter: 'readonly',
       addEventListener: 'readonly',
     },
-    ignorePatterns: ['.wrangler', '**/coverage', '**/dist'],
+    ignorePatterns: ['.wrangler', '.shunter', '**/coverage', '**/dist'],
     rules: {
       'constructor-super': 'error',
       'for-direction': 'error',
