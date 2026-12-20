@@ -1,0 +1,481 @@
+variables:
+- group: Tools
+  values:
+  - name: Pnpm
+    value: $settings{tools.pnpm:-pnpm}
+  - name: Node
+    value: $settings{tools.node:-node}
+- group: Build
+  values:
+  - name: RunChecks
+    value: 'true'
+  - name: RunSmokeTest
+    value: 'true'
+  - name: SmokePort
+    value: '41973'
+- group: Metadata
+  values:
+  - name: PackageVersion
+    value: ''
+    mutable: true
+  - name: SmokeBody
+    value: ''
+    mutable: true
+  - name: SmokeFramework
+    value: ''
+    mutable: true
+flows:
+- id: main
+  name: Check, build, test, and smoke-test Hono
+  description: Install locked pnpm dependencies, run lint/format/type checks, build the package without Unix-only rm -rf, execute Vitest with JUnit XML reporting, and smoke-test the built dist output with a live HTTP server.
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-setup
+    type: comment
+    name: Install dependencies and read package metadata
+    properties:
+      comment: Install dependencies and read package metadata
+  - id: run-setup
+    type: run-flow
+    properties:
+      flow: setup
+  - id: spacer-before-checks
+    type: comment
+    properties:
+      comment: ''
+  - id: label-checks
+    type: comment
+    name: Run code quality and type checks when enabled
+    properties:
+      comment: Run code quality and type checks when enabled
+  - id: if-checks
+    type: if
+    properties:
+      mode: Compare
+      left: ${RunChecks}
+      operator: IsTrue
+    children:
+    - id: label-run-checks
+      type: comment
+      name: Run vp check, TypeScript spec check, and editorconfig-checker
+      properties:
+        comment: Run vp check, TypeScript spec check, and editorconfig-checker
+    - id: run-checks
+      type: run-flow
+      properties:
+        flow: checks
+  - id: spacer-before-build
+    type: comment
+    properties:
+      comment: ''
+  - id: label-build
+    type: comment
+    name: Build Hono dist package and verify exports
+    properties:
+      comment: Build Hono dist package and verify exports
+  - id: run-build
+    type: run-flow
+    properties:
+      flow: build
+  - id: spacer-before-test
+    type: comment
+    properties:
+      comment: ''
+  - id: label-test
+    type: comment
+    name: Run Vitest suite with JUnit XML reporting
+    properties:
+      comment: Run Vitest suite with JUnit XML reporting
+  - id: run-test
+    type: run-flow
+    properties:
+      flow: test
+  - id: spacer-before-smoke
+    type: comment
+    properties:
+      comment: ''
+  - id: label-smoke
+    type: comment
+    name: Smoke-test built Hono HTTP server when enabled
+    properties:
+      comment: Smoke-test built Hono HTTP server when enabled
+  - id: if-smoke
+    type: if
+    properties:
+      mode: Compare
+      left: ${RunSmokeTest}
+      operator: IsTrue
+    children:
+    - id: label-run-smoke
+      type: comment
+      name: Run live HTTP smoke test against dist/index.js
+      properties:
+        comment: Run live HTTP smoke test against dist/index.js
+    - id: run-smoke
+      type: run-flow
+      properties:
+        flow: smoke-test
+- id: setup
+  name: Install dependencies and read metadata
+  description: Prepare report directories, read version from package.json, and install locked dependencies with pnpm.
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-read-version
+    type: comment
+    name: Read package version from package.json
+    properties:
+      comment: Read package version from package.json
+  - id: read-version
+    type: read-data-value
+    properties:
+      file-path: ${FlowbookDir}/package.json
+      path: version
+      output-variable: PackageVersion
+  - id: spacer-before-clean-shunter
+    type: comment
+    properties:
+      comment: ''
+  - id: label-clean-shunter
+    type: comment
+    name: Remove stale Shunter reports before repo-wide lint checks
+    properties:
+      comment: Remove stale Shunter reports before repo-wide lint checks
+      description: Prevents previous local runs' .shunter/report.* or smoke-server.mjs files from being scanned by vp check and editorconfig-checker.
+  - id: clean-shunter-files
+    type: delete-files
+    properties:
+      pattern: ${FlowbookDir}/.shunter/*
+      fail-if-no-match: false
+  - id: spacer-before-junit-dir
+    type: comment
+    properties:
+      comment: ''
+  - id: label-create-junit-dir
+    type: comment
+    name: Ensure JUnit output directory exists
+    properties:
+      comment: Ensure JUnit output directory exists
+  - id: create-junit-dir
+    type: create-directory
+    properties:
+      directory: ${FlowbookDir}/.shunter/junit
+  - id: spacer-before-pnpm-install
+    type: comment
+    properties:
+      comment: ''
+  - id: label-pnpm-install
+    type: comment
+    name: Install locked dependencies with pnpm
+    properties:
+      comment: Install locked dependencies with pnpm
+  - id: pnpm-install
+    type: run-command
+    properties:
+      command: ${Pnpm} install --frozen-lockfile
+- id: checks
+  name: Code quality checks
+  description: Run vp check, TypeScript spec typechecking, and editorconfig-checker independently with ContinueAndFail so every check failure reports in one run.
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-vp-check
+    type: comment
+    name: Run vp check (lint, format, and type check)
+    properties:
+      comment: Run vp check (lint, format, and type check)
+      description: Matches pnpm run check from upstream ci.yml with ContinueAndFail.
+  - id: vp-check
+    type: run-command
+    properties:
+      command: ${Pnpm} run check
+      on-failure: ContinueAndFail
+  - id: spacer-before-tsc-spec
+    type: comment
+    properties:
+      comment: ''
+  - id: label-tsc-spec
+    type: comment
+    name: Type-check test specs with tsc
+    properties:
+      comment: Type-check test specs with tsc
+      description: Split from upstream package.json test script (tsc -p tsconfig.spec.json && vp test --run) so type errors report independently from Vitest results.
+  - id: tsc-spec
+    type: run-command
+    properties:
+      command: ${Pnpm} exec tsc -p tsconfig.spec.json
+      on-failure: ContinueAndFail
+  - id: spacer-before-editorconfig
+    type: comment
+    properties:
+      comment: ''
+  - id: label-editorconfig
+    type: comment
+    name: Verify EditorConfig rules
+    properties:
+      comment: Verify EditorConfig rules
+      description: Matches pnpm run editorconfig-checker from upstream ci.yml with ContinueAndFail.
+  - id: editorconfig
+    type: run-command
+    properties:
+      command: ${Pnpm} run editorconfig-checker
+      on-failure: ContinueAndFail
+- id: build
+  name: Build package
+  description: Clean dist natively (avoiding Unix-only rm -rf dist on Windows), bundle with vp pack, and validate package exports with publint.
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-clean-dist
+    type: comment
+    name: Remove previous dist directory
+    properties:
+      comment: Remove previous dist directory
+      description: Replaces package.json remove-dist (rm -rf dist) with Shunter's cross-platform delete-directory task.
+  - id: clean-dist
+    type: delete-directory
+    properties:
+      directory: ${FlowbookDir}/dist
+      delete-tree: true
+      fail-if-directory-doesnt-exist: false
+      allow-delete-unversioned-files-in-repo: true
+  - id: spacer-before-pack
+    type: comment
+    properties:
+      comment: ''
+  - id: label-vp-pack
+    type: comment
+    name: Bundle Hono distribution files with vp pack
+    properties:
+      comment: Bundle Hono distribution files with vp pack
+  - id: vp-pack
+    type: run-command
+    properties:
+      command: ${Pnpm} exec vp pack
+  - id: spacer-before-publint
+    type: comment
+    properties:
+      comment: ''
+  - id: label-publint
+    type: comment
+    name: Validate package exports with publint
+    properties:
+      comment: Validate package exports with publint
+  - id: run-publint
+    type: run-command
+    properties:
+      command: ${Pnpm} exec publint
+  - id: spacer-before-verify-dist
+    type: comment
+    properties:
+      comment: ''
+  - id: label-verify-dist
+    type: comment
+    name: Verify dist/index.js was generated
+    properties:
+      comment: Verify dist/index.js was generated
+  - id: verify-dist
+    type: check-file-directory
+    properties:
+      path: ${FlowbookDir}/dist/index.js
+      kind: File
+- id: test
+  name: Run Vitest suite
+  description: Execute Hono's Vitest suite directly with JUnit XML output for Shunter's Test Results tab.
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-vitest
+    type: comment
+    name: Run Vitest with JUnit XML reporter
+    properties:
+      comment: Run Vitest with JUnit XML reporter
+      description: Runs vp test --run with --reporter=default --reporter=junit so Shunter populates the Test Results tab.
+  - id: run-vitest
+    type: run-command
+    properties:
+      command: ${Pnpm} exec vp test --run --reporter=default --reporter=junit --outputFile=.shunter/junit/vitest.xml
+      artifacts:
+      - path: ${FlowbookDir}/.shunter/junit/vitest.xml
+        type: junit
+        name: Hono Vitest suite
+- id: smoke-test
+  name: Live HTTP smoke test
+  description: Launch a lightweight Node HTTP server backed by the freshly built dist/index.js Hono app, wait for /health, verify JSON response content, and cleanly shut the server down in finally.
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-write-smoke-server
+    type: comment
+    name: Write temporary Hono smoke-test server script
+    properties:
+      comment: Write temporary Hono smoke-test server script
+  - id: write-smoke-server
+    type: create-text-file
+    properties:
+      file-path: ${FlowbookDir}/.shunter/smoke-server.mjs
+      overwrite: true
+      file-contents: |-
+        import http from 'node:http'
+        import { Hono } from '../dist/index.js'
+
+        const app = new Hono()
+        app.get('/health', (c) => c.json({ status: 'ok', framework: 'hono' }))
+        app.post('/shutdown', (c) => {
+          setTimeout(() => server.close(() => process.exit(0)), 25)
+          return c.json({ status: 'stopping' })
+        })
+
+        const server = http.createServer(async (req, res) => {
+          const url = new URL(req.url || '/', 'http://127.0.0.1:${SmokePort}')
+          const response = await app.fetch(new Request(url, { method: req.method }))
+          res.statusCode = response.status
+          response.headers.forEach((value, key) => res.setHeader(key, value))
+          res.end(await response.text())
+        })
+
+        server.listen(${SmokePort}, '127.0.0.1')
+  - id: spacer-before-try-smoke
+    type: comment
+    properties:
+      comment: ''
+  - id: label-try-smoke
+    type: comment
+    name: Start server, probe /health, assert response, and guarantee shutdown
+    properties:
+      comment: Start server, probe /health, assert response, and guarantee shutdown
+  - id: try-smoke
+    type: try
+    children:
+    - id: label-start-server
+      type: comment
+      name: Start Hono smoke-test server in background
+      properties:
+        comment: Start Hono smoke-test server in background
+        description: 'Detached launch (wait-for-completion: false); readiness is verified by wait-for-endpoint and shutdown is performed via POST /shutdown in finally.'
+    - id: start-server
+      type: run-command
+      properties:
+        command: ${Node} .shunter/smoke-server.mjs
+        wait-for-completion: false
+    - id: spacer-before-wait-health
+      type: comment
+      properties:
+        comment: ''
+    - id: label-wait-health
+      type: comment
+      name: Wait for /health endpoint to respond
+      properties:
+        comment: Wait for /health endpoint to respond
+    - id: wait-health
+      type: wait-for-endpoint
+      properties:
+        url: http://127.0.0.1:${SmokePort}/health
+        expected-status-codes: '200'
+        wait-timeout-seconds: 15
+        poll-interval-milliseconds: 250
+    - id: spacer-before-get-health
+      type: comment
+      properties:
+        comment: ''
+    - id: label-get-health
+      type: comment
+      name: Fetch /health JSON payload
+      properties:
+        comment: Fetch /health JSON payload
+    - id: get-health
+      type: http-request
+      properties:
+        method: Get
+        url: http://127.0.0.1:${SmokePort}/health
+        expected-status-codes: '200'
+        output-variable: SmokeBody
+    - id: spacer-before-parse-health
+      type: comment
+      properties:
+        comment: ''
+    - id: label-parse-health
+      type: comment
+      name: Parse framework field from /health JSON response
+      properties:
+        comment: Parse framework field from /health JSON response
+    - id: parse-health
+      type: read-data-value
+      properties:
+        source: Text
+        text: ${SmokeBody}
+        format: Json
+        path: framework
+        output-variable: SmokeFramework
+    - id: spacer-before-assert-framework
+      type: comment
+      properties:
+        comment: ''
+    - id: label-assert-framework
+      type: comment
+      name: Verify Hono served the /health response
+      properties:
+        comment: Verify Hono served the /health response
+    - id: assert-framework
+      type: fail-if
+      properties:
+        mode: Compare
+        left: ${SmokeFramework}
+        operator: NotEquals
+        right: hono
+        message: 'Expected framework "hono" from /health, got "${SmokeFramework}".'
+  - id: finally-shutdown
+    type: finally
+    children:
+    - id: label-stop-server
+      type: comment
+      name: Shut down Hono smoke-test server
+      properties:
+        comment: Shut down Hono smoke-test server
+    - id: stop-server
+      type: http-request
+      properties:
+        method: Post
+        url: http://127.0.0.1:${SmokePort}/shutdown
+        expected-status-codes: '200'
+        on-failure: ContinueAndIgnore
+- id: check-dev-env
+  name: Check local dev environment
+  section: Local Development
+  description: Verify that Node.js, pnpm (or corepack), and package.json are available and report all missing prerequisites in one run.
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-check-node
+    type: comment
+    name: Check Node.js installation
+    properties:
+      comment: Check Node.js installation
+  - id: check-node
+    type: find-tool
+    properties:
+      tool: ${Node}
+      on-failure: ContinueAndFail
+  - id: spacer-before-check-pnpm
+    type: comment
+    properties:
+      comment: ''
+  - id: label-check-pnpm
+    type: comment
+    name: Check pnpm installation
+    properties:
+      comment: Check pnpm installation
+  - id: check-pnpm
+    type: find-tool
+    properties:
+      tool: ${Pnpm}
+      on-failure: ContinueAndFail
+  - id: spacer-before-check-pkg
+    type: comment
+    properties:
+      comment: ''
+  - id: label-check-pkg
+    type: comment
+    name: Verify package.json exists
+    properties:
+      comment: Verify package.json exists
+  - id: check-pkg
+    type: check-file-directory
+    properties:
+      path: ${FlowbookDir}/package.json
+      kind: File
+      on-failure: ContinueAndFail
