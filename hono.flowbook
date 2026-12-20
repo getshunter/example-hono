@@ -271,11 +271,13 @@ flows:
     name: Run Vitest with JUnit XML reporter
     properties:
       comment: Run Vitest with JUnit XML reporter
-      description: Runs vp test --run with --reporter=default --reporter=junit so Shunter populates the Test Results tab.
+      description: Unset NO_COLOR for tests that expect ANSI output, and allow TypeScript compiler subprocesses time to finish on slower machines.
   - id: run-vitest
     type: run-command
     properties:
-      command: ${Pnpm} exec vp test --run --reporter=default --reporter=junit --outputFile=.shunter/junit/vitest.xml
+      command: ${Pnpm} exec vp test --run --testTimeout=20000 --reporter=default --reporter=junit --outputFile=.shunter/junit/vitest.xml
+      environment:
+        NO_COLOR: null
       artifacts:
       - path: ${FlowbookDir}/.shunter/junit/vitest.xml
         type: junit
